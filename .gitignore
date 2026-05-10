@@ -53,5 +53,5 @@ app.*.map.json
 *.7z
 
 # Generated
-.seal_app.iml
-pubspec.yaml.bak
+*.bak
+*.iml
