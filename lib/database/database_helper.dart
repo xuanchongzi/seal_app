@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import '../models/character.dart';
 
 class DatabaseHelper {
@@ -14,6 +15,15 @@ class DatabaseHelper {
   static final instance = DatabaseHelper._();
 
   Database? _database;
+  String? _dbPath;
+
+  Future<String> get dbPath async {
+    _dbPath ??= p.join(
+      (await getApplicationDocumentsDirectory()).path,
+      _databaseName,
+    );
+    return _dbPath!;
+  }
 
   Future<Database> get database async {
     _database ??= await _initDatabase();
@@ -21,15 +31,19 @@ class DatabaseHelper {
   }
 
   Future<Database> _initDatabase() async {
-    final documentsDir = await getApplicationDocumentsDirectory();
-    final dbPath = p.join(documentsDir.path, _databaseName);
+    if (!Platform.isAndroid && !Platform.isIOS) {
+      sqfliteFfiInit();
+      databaseFactory = databaseFactoryFfi;
+    }
 
-    if (!await File(dbPath).exists()) {
-      await _copyFromAssets(dbPath);
+    final path = await dbPath;
+
+    if (!await File(path).exists()) {
+      await _copyFromAssets(path);
     }
 
     final db = await openDatabase(
-      dbPath,
+      path,
       version: _databaseVersion,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
@@ -67,14 +81,47 @@ class DatabaseHelper {
   }
 
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
-    if (oldVersion < 2) {
-      // Drop v1 table and recreate from bundled db by re-copying.
-      await db.close();
-      final documentsDir = await getApplicationDocumentsDirectory();
-      final dbPath = p.join(documentsDir.path, _databaseName);
-      await File(dbPath).delete();
-      _database = null;
+    // The bundled database already has the correct schema.
+    // No migration needed — future schema changes will be handled here.
+  }
+
+  /// Backs up the current database file to [backupPath].
+  /// Caller must ensure the database is closed first.
+  Future<void> backup(String backupPath) async {
+    final path = await dbPath;
+    final dbFile = File(path);
+    if (await dbFile.exists()) {
+      await dbFile.copy(backupPath);
     }
+  }
+
+  /// Replaces the database file from [sourceFile] and reopens the database.
+  /// The database must be closed before calling this.
+  Future<void> replaceDatabase(File sourceFile) async {
+    final path = await dbPath;
+    final target = File(path);
+    final dir = target.parent;
+    if (!await dir.exists()) {
+      await dir.create(recursive: true);
+    }
+    await sourceFile.copy(path);
+    _database = null;
+  }
+
+  /// Restores the database from a backup file created during import.
+  /// The database must be closed before calling this.
+  Future<void> restoreFromBackup(String backupPath) async {
+    final path = await dbPath;
+    final backup = File(backupPath);
+    if (await backup.exists()) {
+      await backup.copy(path);
+    }
+  }
+
+  /// Closes the database connection and resets internal state.
+  Future<void> close() async {
+    await _database?.close();
+    _database = null;
   }
 
   Future<({List<Character> found, List<String> missing})> lookupCharacters(
@@ -85,7 +132,6 @@ class DatabaseHelper {
     final foundSet = <String>{};
     final missing = <String>[];
 
-    // Batch query with IN clause
     final placeholders = chars.map((_) => '?').join(',');
     final rows = await db.rawQuery(
       'SELECT * FROM characters WHERE char_text IN ($placeholders)',
@@ -112,9 +158,6 @@ class DatabaseHelper {
     return result.found.isNotEmpty ? result.found.first : null;
   }
 
-  /// Returns all Character records matching each input character via
-  /// char_text, simplified, traditional, or variants (LIKE on JSON array).
-  /// Input chars with zero matches are absent from the result map.
   Future<Map<String, List<Character>>> fuzzyLookupCharacters(
     List<String> chars,
   ) async {
@@ -208,10 +251,5 @@ class DatabaseHelper {
     final db = await database;
     final result = await db.rawQuery('SELECT COUNT(*) as count FROM characters');
     return Sqflite.firstIntValue(result) ?? 0;
-  }
-
-  Future<void> close() async {
-    await _database?.close();
-    _database = null;
   }
 }

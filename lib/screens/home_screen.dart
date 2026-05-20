@@ -1,10 +1,13 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:ui' as ui;
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import '../database/database_helper.dart';
 import '../models/character.dart';
 import '../services/image_loader.dart';
 import '../services/image_stitcher.dart';
+import '../services/import_service.dart';
 import '../widgets/character_preview_row.dart';
 import 'character_list_screen.dart';
 import 'result_screen.dart';
@@ -29,6 +32,7 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _lookupLoading = false;
 
   bool _generating = false;
+  bool _importing = false;
   String? _error;
 
   static const _cellSize = 200.0;
@@ -193,6 +197,25 @@ class _HomeScreenState extends State<HomeScreen> {
         lineImages.add(images);
       }
 
+      if (!lineImages.any((line) => line.isNotEmpty)) {
+        if (!mounted) return;
+        final missingCount = missing.length;
+        final pathCount = allRealPaths.length;
+        String detail;
+        if (pathCount == 0 && missingCount > 0) {
+          detail = '共 $missingCount 个字符在字库中未找到';
+        } else if (pathCount > 0) {
+          detail = '共 $pathCount 个图片全部加载失败，请确认资源已正确打包';
+        } else {
+          detail = '请检查字库数据';
+        }
+        setState(() {
+          _generating = false;
+          _error = '没有可用的图片，$detail';
+        });
+        return;
+      }
+
       final stitcher = ImageStitcher(
         cellSize: _cellSize,
         layout: _layout,
@@ -232,6 +255,106 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  Future<void> _onImportTap() async {
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.any,
+      allowMultiple: false,
+    );
+    if (result == null || result.files.isEmpty) return;
+
+    final filePath = result.files.first.path;
+    if (filePath == null) return;
+
+    _debounceTimer?.cancel();
+    setState(() => _importing = true);
+
+    try {
+      final zipFile = File(filePath);
+      final importResult = await ImportService.instance.importIncremental(zipFile);
+
+      if (!mounted) return;
+
+      // Preload the reopened database.
+      await _db.database;
+
+      // Invalidate image cache so imported images are loaded from disk.
+      ImageLoader.instance.dispose();
+
+      setState(() => _importing = false);
+
+      final sb = StringBuffer();
+      if (importResult.dbReplaced) {
+        sb.writeln('数据库已更新');
+      }
+      if (importResult.imagesAdded > 0) {
+        sb.writeln('新增 ${importResult.imagesAdded} 张图片');
+      }
+      if (importResult.imagesDeleted > 0) {
+        sb.writeln('删除 ${importResult.imagesDeleted} 张图片');
+      }
+      if (importResult.errors.isNotEmpty) {
+        sb.writeln('警告:');
+        for (final e in importResult.errors) {
+          sb.writeln('  · $e');
+        }
+      }
+      final success = !importResult.hasErrors &&
+          (importResult.dbReplaced ||
+              importResult.imagesAdded > 0 ||
+              importResult.imagesDeleted > 0);
+
+      if (!mounted) return;
+      await showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Icon(
+            success ? Icons.check_circle : Icons.warning_amber,
+            color: success ? Colors.green : Colors.orange,
+          ),
+          content: Text(sb.toString().trim().isEmpty ? '无变更' : sb.toString().trim()),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('确定'),
+            ),
+          ],
+        ),
+      );
+    } on FormatException catch (e) {
+      if (!mounted) return;
+      setState(() => _importing = false);
+      await showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Icon(Icons.error, color: Colors.red),
+          content: Text('导入失败: ${e.message}'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('确定'),
+            ),
+          ],
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _importing = false);
+      await showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Icon(Icons.error, color: Colors.red),
+          content: Text('导入失败: $e'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('确定'),
+            ),
+          ],
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -242,6 +365,11 @@ class _HomeScreenState extends State<HomeScreen> {
         backgroundColor: theme.colorScheme.primaryContainer,
         foregroundColor: theme.colorScheme.onPrimaryContainer,
         actions: [
+          IconButton(
+            icon: const Icon(Icons.file_download),
+            tooltip: '导入更新',
+            onPressed: _importing ? null : _onImportTap,
+          ),
           IconButton(
             icon: const Icon(Icons.book),
             tooltip: '字库管理',
@@ -316,7 +444,9 @@ class _HomeScreenState extends State<HomeScreen> {
                 height: 48,
                 child: FilledButton.icon(
                   onPressed:
-                      _lineChars.isNotEmpty && !_generating ? _generate : null,
+                      _lineChars.isNotEmpty && !_generating && !_importing
+                          ? _generate
+                          : null,
                   icon: _generating
                       ? const SizedBox(
                           width: 20,

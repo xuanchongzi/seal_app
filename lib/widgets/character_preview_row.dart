@@ -1,5 +1,8 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:path/path.dart' as p;
 import '../models/character.dart';
+import '../services/image_loader.dart';
 
 class CharacterPreviewRow extends StatelessWidget {
   final List<List<String>> lineChars;
@@ -91,11 +94,7 @@ class CharacterPreviewRow extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            Image.asset(
-              selected.imagePath,
-              fit: BoxFit.contain,
-              errorBuilder: (_, __, ___) => const Center(child: Text('?')),
-            ),
+            _SealImage(path: selected.imagePath),
             if (hasAlternatives)
               Positioned(
                 top: 0,
@@ -215,12 +214,7 @@ class CharacterPreviewRow extends StatelessWidget {
                           Expanded(
                             child: Padding(
                               padding: const EdgeInsets.all(4),
-                              child: Image.asset(
-                                alt.imagePath,
-                                fit: BoxFit.contain,
-                                errorBuilder: (_, __, ___) =>
-                                    const Center(child: Text('?')),
-                              ),
+                              child: _SealImage(path: alt.imagePath),
                             ),
                           ),
                           const SizedBox(height: 4),
@@ -242,6 +236,40 @@ class CharacterPreviewRow extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _SealImage extends StatelessWidget {
+  const _SealImage({required this.path});
+
+  final String path;
+
+  @override
+  Widget build(BuildContext context) {
+    final dir = ImageLoader.instance.imagesDirSync;
+    if (dir == null) {
+      return const Center(
+        child: SizedBox(
+          width: 16,
+          height: 16,
+          child: CircularProgressIndicator(strokeWidth: 1.5),
+        ),
+      );
+    }
+    final filename = p.basename(path);
+    final file = File(p.join(dir, filename));
+    final exists = file.existsSync();
+    // ignore: avoid_print
+    debugPrint('[SealImage] path=$path filename=$filename -> $file (exists=$exists)');
+    return Image.file(
+      file,
+      fit: BoxFit.contain,
+      errorBuilder: (_, error, __) {
+        // ignore: avoid_print
+        debugPrint('[SealImage] error loading $file: $error');
+        return const Center(child: Text('?'));
+      },
     );
   }
 }
