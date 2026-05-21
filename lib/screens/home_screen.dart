@@ -9,6 +9,7 @@ import '../services/image_loader.dart';
 import '../services/image_stitcher.dart';
 import '../services/import_service.dart';
 import '../widgets/character_preview_row.dart';
+import 'about_screen.dart';
 import 'character_list_screen.dart';
 import 'result_screen.dart';
 
@@ -270,7 +271,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
     try {
       final zipFile = File(filePath);
-      final importResult = await ImportService.instance.importIncremental(zipFile);
+      final importResult =
+          await ImportService.instance.importIncremental(zipFile);
 
       if (!mounted) return;
 
@@ -282,44 +284,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
       setState(() => _importing = false);
 
-      final sb = StringBuffer();
-      if (importResult.dbReplaced) {
-        sb.writeln('数据库已更新');
-      }
-      if (importResult.imagesAdded > 0) {
-        sb.writeln('新增 ${importResult.imagesAdded} 张图片');
-      }
-      if (importResult.imagesDeleted > 0) {
-        sb.writeln('删除 ${importResult.imagesDeleted} 张图片');
-      }
-      if (importResult.errors.isNotEmpty) {
-        sb.writeln('警告:');
-        for (final e in importResult.errors) {
-          sb.writeln('  · $e');
-        }
-      }
-      final success = !importResult.hasErrors &&
-          (importResult.dbReplaced ||
-              importResult.imagesAdded > 0 ||
-              importResult.imagesDeleted > 0);
-
       if (!mounted) return;
-      await showDialog(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Icon(
-            success ? Icons.check_circle : Icons.warning_amber,
-            color: success ? Colors.green : Colors.orange,
-          ),
-          content: Text(sb.toString().trim().isEmpty ? '无变更' : sb.toString().trim()),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('确定'),
-            ),
-          ],
-        ),
-      );
+      await _showImportResultDialog(importResult);
     } on FormatException catch (e) {
       if (!mounted) return;
       setState(() => _importing = false);
@@ -355,6 +321,95 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  Future<void> _showImportResultDialog(ImportResult r) async {
+    final hasIssue = r.hasErrors;
+    final noChange =
+        !r.dbReplaced && r.imagesAdded == 0 && r.imagesDeleted == 0;
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Row(
+          children: [
+            Icon(
+              hasIssue
+                  ? Icons.warning_amber
+                  : noChange
+                      ? Icons.info_outline
+                      : Icons.check_circle,
+              color: hasIssue
+                  ? Colors.orange
+                  : noChange
+                      ? Colors.grey
+                      : Colors.green,
+            ),
+            const SizedBox(width: 8),
+            Text(noChange ? '无变更' : '导入结果'),
+          ],
+        ),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(
+            child: _buildImportDetail(r),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('确定'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildImportDetail(ImportResult r) {
+    final sb = StringBuffer();
+
+    if (r.dbReplaced && r.dbChanges != null) {
+      final c = r.dbChanges!;
+      sb.writeln('【数据库】已替换');
+      sb.writeln('  替换前: ${c.beforeCount} 条');
+      sb.writeln('  替换后: ${c.afterCount} 条');
+      if (c.added.isNotEmpty) {
+        sb.writeln('  新增字符 (${c.added.length}): '
+            '${c.added.take(20).join("、")}'
+            '${c.added.length > 20 ? "…" : ""}');
+      }
+      if (c.removed.isNotEmpty) {
+        sb.writeln('  移除字符 (${c.removed.length}): '
+            '${c.removed.take(20).join("、")}'
+            '${c.removed.length > 20 ? "…" : ""}');
+      }
+      if (c.modified.isNotEmpty) {
+        sb.writeln('  修改字符 (${c.modified.length}): '
+            '${c.modified.take(20).join("、")}'
+            '${c.modified.length > 20 ? "…" : ""}');
+      }
+      if (c.isEmpty) {
+        sb.writeln('  (数据库内容无变化)');
+      }
+      sb.writeln();
+    }
+
+    if (r.imageDetails.isNotEmpty) {
+      sb.writeln('【图片操作】');
+      for (final d in r.imageDetails) {
+        sb.writeln('  $d');
+      }
+      sb.writeln();
+    }
+
+    if (r.errors.isNotEmpty) {
+      sb.writeln('【警告/错误】');
+      for (final e in r.errors) {
+        sb.writeln('  · $e');
+      }
+    }
+
+    return Text(sb.toString().trim());
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -377,6 +432,17 @@ class _HomeScreenState extends State<HomeScreen> {
               Navigator.of(context).push(
                 MaterialPageRoute(
                   builder: (_) => const CharacterListScreen(),
+                ),
+              );
+            },
+          ),
+          IconButton(
+            icon: const Icon(Icons.info_outline),
+            tooltip: '关于',
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => const AboutScreen(),
                 ),
               );
             },
@@ -496,8 +562,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ],
                   selected: {_layout},
-                  onSelectionChanged: (v) =>
-                      setState(() => _layout = v.first),
+                  onSelectionChanged: (v) => setState(() => _layout = v.first),
                   style: const ButtonStyle(
                     visualDensity: VisualDensity.compact,
                   ),
@@ -529,8 +594,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ],
                   selected: {_reading},
-                  onSelectionChanged: (v) =>
-                      setState(() => _reading = v.first),
+                  onSelectionChanged: (v) => setState(() => _reading = v.first),
                   style: const ButtonStyle(
                     visualDensity: VisualDensity.compact,
                   ),

@@ -75,9 +75,12 @@ class DatabaseHelper {
         style       TEXT    DEFAULT 'default'
       )
     ''');
-    await db.execute('CREATE INDEX IF NOT EXISTS idx_char_text ON characters(char_text)');
-    await db.execute('CREATE INDEX IF NOT EXISTS idx_simplified ON characters(simplified)');
-    await db.execute('CREATE INDEX IF NOT EXISTS idx_traditional ON characters(traditional)');
+    await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_char_text ON characters(char_text)');
+    await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_simplified ON characters(simplified)');
+    await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_traditional ON characters(traditional)');
   }
 
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
@@ -167,7 +170,8 @@ class DatabaseHelper {
     final groups = <String>[];
     final params = <String>[];
     for (final char in chars) {
-      groups.add('(char_text = ? OR simplified = ? OR traditional = ? OR variants LIKE ?)');
+      groups.add(
+          '(char_text = ? OR simplified = ? OR traditional = ? OR variants LIKE ?)');
       params.addAll([char, char, char, '%"$char"%']);
     }
     final sql = 'SELECT * FROM characters WHERE ${groups.join(' OR ')}';
@@ -247,9 +251,31 @@ class DatabaseHelper {
     return rows.map(Character.fromMap).toList();
   }
 
+  Future<int> insertCharacter({
+    required String charText,
+    required String imagePath,
+    String simplified = '',
+    String traditional = '',
+    String variants = '[]',
+    String description = '',
+    String style = 'default',
+  }) async {
+    final db = await database;
+    return db.insert('characters', {
+      'char_text': charText,
+      'image_path': imagePath,
+      'simplified': simplified,
+      'traditional': traditional,
+      'variants': variants,
+      'description': description,
+      'style': style,
+    });
+  }
+
   Future<int> getCharacterCount() async {
     final db = await database;
-    final result = await db.rawQuery('SELECT COUNT(*) as count FROM characters');
+    final result =
+        await db.rawQuery('SELECT COUNT(*) as count FROM characters');
     return Sqflite.firstIntValue(result) ?? 0;
   }
 }
