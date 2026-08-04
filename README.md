@@ -1,76 +1,85 @@
-# 篆书临摹
+# 篆书临摹（seal_app）
 
-一款离线跨平台 App，输入汉字后将对应的篆书图片拼接为一张长图，方便临摹参照。
+离线移动端「查字 → 拼字 → 临摹」工具：输入汉字，自动从内置字库匹配篆书字形图片，并拼接为适合临摹的长图。本仓库是 Flutter 实现的安卓/iOS 客户端，与桌面端（seal_desktop）功能对齐，字库由管理端（seal_admin）统一维护并导出。
 
-## 环境要求
+## 功能特性
 
-- [Flutter SDK](https://docs.flutter.dev/get-started/install) >= 3.1.0
-- Android Studio（Android 模拟器）或 Xcode（iOS 模拟器 / 真机，仅 macOS）
-
-## 快速开始
-
-```bash
-# 1. 进入项目目录
-cd seal_app
-
-# 2. 安装依赖
-flutter pub get
-
-# 3. 运行（连接设备或启动模拟器后）
-flutter run
-```
-
-## 添加字库
-
-### 图片文件
-
-将篆书 PNG 图片放入 `assets/seal_images/` 目录。文件命名建议使用汉字本身：
-
-```
-assets/seal_images/龍.png
-assets/seal_images/門.png
-assets/seal_images/造.png
-...
-```
-
-### 数据库
-
-在 `assets/db/` 下放置 `seal_characters.db`，包含 `characters` 表：
-
-```sql
-CREATE TABLE characters (
-  id          INTEGER PRIMARY KEY AUTOINCREMENT,
-  char_text   TEXT    NOT NULL UNIQUE,
-  image_path  TEXT    NOT NULL,
-  style       TEXT    DEFAULT 'default',
-  char_code   TEXT    NOT NULL,
-  width       INTEGER,
-  height      INTEGER,
-  added_date  TEXT    DEFAULT (datetime('now')),
-  metadata    TEXT
-);
-```
-
-示例数据：
-
-```sql
-INSERT INTO characters (char_text, image_path, char_code, width, height)
-VALUES ('龍', 'assets/seal_images/龍.png', 'U+9F8D', 512, 512);
-```
-
-## 构建发布
-
-```bash
-# Android APK
-flutter build apk --release
-
-# iOS (需要 macOS + Xcode)
-flutter build ios --release
-```
+- 多行文本输入，实时按行/字拆分，300ms 防抖查询
+- 模糊匹配：原文 / 繁体 / 简体 / 异体字，多字形时弹出变体选择
+- 方格拼接：横排 / 竖排、左→右 / 右→左、白底、缺失字占位格
+- 结果缩放预览、保存到相册、系统分享
+- 字库浏览、详情查看与编辑
+- 增量字库导入：校验、对比、自动备份、失败回滚、缺记录自动补录
 
 ## 技术栈
 
-- **框架**: Flutter
-- **数据库**: SQLite (sqflite)
-- **图片处理**: dart:ui Canvas
-- **平台**: Android 5.0+, iOS 12.0+
+- Flutter（Dart >= 3.1）+ Material 3
+- SQLite：`sqflite` / `sqflite_common_ffi`
+- 图片拼接：`dart:ui` Canvas
+- 其他：`share_plus`、`image_gallery_saver_plus`、`archive`、`file_picker`
+
+## 环境要求与运行
+
+- Flutter SDK >= 3.1.0
+- Android Studio（安卓）或 Xcode（iOS，仅 macOS）
+
+```bash
+cd seal_app
+flutter pub get
+flutter run                  # 连接设备或模拟器
+flutter build apk --release  # 安卓发布包
+```
+
+## 目录结构
+
+```
+lib/
+  main.dart                 入口：先解压图片资源，再启动应用
+  app.dart                  MaterialApp（Material 3，棕色主题）
+  models/character.dart     Character 模型与匹配优先级
+  database/database_helper.dart   SQLite 初始化与增删改查
+  services/image_loader.dart      首启解压图片 zip + LRU 缓存
+  services/image_stitcher.dart    方格拼接引擎（横/竖、LTR/RTL）
+  services/import_service.dart    增量导入：校验/对比/备份/回滚
+  screens/                  首页、结果页、字库列表、详情、关于
+  widgets/                  字符预览行、拼接图查看器
+assets/
+  db/seal_characters.db     内置字库（首次启动复制到应用文档目录）
+  seal_bundle/seal_images.zip  全部篆书图片压缩包（首启解压）
+  seal_images/              单张图片资源 + zhuanshu.json 元数据
+```
+
+## 字库结构
+
+`assets/db/seal_characters.db`（SQLite，约 8300+ 条记录）：
+
+```sql
+CREATE TABLE characters (
+    id          INTEGER PRIMARY KEY,
+    char_text   TEXT    NOT NULL UNIQUE,
+    image_path  TEXT    NOT NULL,
+    simplified  TEXT    NOT NULL DEFAULT '',
+    traditional TEXT    NOT NULL DEFAULT '',
+    variants    TEXT    DEFAULT '[]',
+    description TEXT    DEFAULT '',
+    style       TEXT    DEFAULT 'default'
+);
+CREATE INDEX idx_char_text ON characters(char_text);
+CREATE INDEX idx_simplified ON characters(simplified);
+CREATE INDEX idx_traditional ON characters(traditional);
+```
+
+图片：`assets/seal_bundle/seal_images.zip` 内含 11000+ 张灰度 WebP（`000001.webp` 起），首次启动解压到应用文档目录 `seal_images/`。
+
+## 字库更新
+
+从管理端（seal_admin）导出增量包（zip：`manifest.json` + `seal_characters.db` + 新增图片），在应用内导入。导入流程：
+
+1. 解压并校验 manifest 与数据库 schema
+2. 与当前库对比，计算新增 / 删除 / 修改记录
+3. 替换数据库前自动备份，失败时回滚
+4. 新增图片缺少字符记录时自动补录
+
+## 用户手册
+
+详见 [USER_MANUAL.md](USER_MANUAL.md)。
