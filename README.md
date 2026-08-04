@@ -30,6 +30,23 @@ flutter run                  # 连接设备或模拟器
 flutter build apk --release  # 安卓发布包
 ```
 
+## 构建前准备资源
+
+篆书图片是三个项目共用的资产，**唯一真源是 seal_admin**（`images/` + `seal_characters.db`）。`assets/seal_bundle/seal_images.zip` 由脚本从 seal_admin 生成，且已加入 `.gitignore`，构建 APK 之前必须先运行：
+
+```powershell
+# 默认从同级目录 ../seal_admin 拉取（三个仓库放在同一目录下）
+powershell -ExecutionPolicy Bypass -File tools\prepare_assets.ps1
+
+# 可选：同时同步最新字库 DB
+powershell -ExecutionPolicy Bypass -File tools\prepare_assets.ps1 -SyncDb
+
+# 源目录不在默认位置时
+powershell -ExecutionPolicy Bypass -File tools\prepare_assets.ps1 -ImagesDir D:\path\to\images -SyncDb
+```
+
+运行后生成 `assets/seal_bundle/seal_images.zip`（11000+ 张灰度 WebP，约 70MB），再执行 `flutter build apk --release`。
+
 ## 目录结构
 
 ```
@@ -38,15 +55,16 @@ lib/
   app.dart                  MaterialApp（Material 3，棕色主题）
   models/character.dart     Character 模型与匹配优先级
   database/database_helper.dart   SQLite 初始化与增删改查
-  services/image_loader.dart      首启解压图片 zip + LRU 缓存
+  services/image_loader.dart      首启解压图片 zip + 缓存
   services/image_stitcher.dart    方格拼接引擎（横/竖、LTR/RTL）
   services/import_service.dart    增量导入：校验/对比/备份/回滚
   screens/                  首页、结果页、字库列表、详情、关于
   widgets/                  字符预览行、拼接图查看器
 assets/
   db/seal_characters.db     内置字库（首次启动复制到应用文档目录）
-  seal_bundle/seal_images.zip  全部篆书图片压缩包（首启解压）
-  seal_images/              单张图片资源 + zhuanshu.json 元数据
+  seal_bundle/seal_images.zip  由 tools/prepare_assets.ps1 从 seal_admin 生成
+tools/
+  prepare_assets.ps1        构建前资源准备脚本（生成图片 zip）
 ```
 
 ## 字库结构

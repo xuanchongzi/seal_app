@@ -59,3 +59,6 @@ app.*.map.json
 # Generated
 *.bak
 *.iml
+
+# 生成资源（由 tools/prepare_assets.ps1 从 seal_admin 生成，构建前运行脚本）
+assets/seal_bundle/seal_images.zip
