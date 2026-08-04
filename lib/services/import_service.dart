@@ -151,6 +151,7 @@ class ImportService {
               imagesAdded++;
               imageDetails.add(
                   '新增图片: $safeName ($charText) — ${imageBytes.length} bytes');
+              break;
 
             case 'delete':
               final target = File(p.join(imagesDir, safeName));
@@ -161,6 +162,7 @@ class ImportService {
                 imageDetails.add('跳过删除(不存在): $safeName');
               }
               imagesDeleted++;
+              break;
 
             default:
               errors.add('未知操作: $action（文件: $safeName）');
